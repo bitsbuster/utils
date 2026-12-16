@@ -1,3 +1,4 @@
+// Deprecated: v2 is no longer developed. Upgrade to v2.1.2 or later to get the security fixes, then move to github.com/bitsbuster/utils/v3.
 module github.com/bitsbuster/utils/v2
 
 go 1.24.0

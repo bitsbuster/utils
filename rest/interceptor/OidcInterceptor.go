@@ -64,6 +64,11 @@ func OIDCInterceptor(cfg OIDCConfig, next http.Handler) http.Handler {
             http.Error(w, "invalid issuer", http.StatusUnauthorized)
             return
         }
+        if err := cfg.Client.VerifySignature(token); err != nil {
+            log.Errorf(nil, "signature verification failed: %v", err)
+            http.Error(w, "invalid token", http.StatusUnauthorized)
+            return
+        }
         if cfg.CheckExpiration {
             if err := cfg.Client.CheckExpiration(token, cfg.ExpirationLeeway); err != nil {
                 log.Errorf(nil, "expiration check failed: %v", err)
