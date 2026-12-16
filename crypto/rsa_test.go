@@ -1,47 +1,42 @@
 package crypto_test
 
 import (
-	"encoding/hex"
-	"fmt"
+	"path/filepath"
 	"testing"
 
 	utils "github.com/bitsbuster/utils/v3/crypto"
 )
 
 func TestGenerateCryptoRSA(t *testing.T) {
-	// utils.RsaGenerateAndStore(2048,"/tmp/id_jwt_test","/tmp/id_jwt_test.pub")
-
-	c, err := utils.LoadPemFile("/tmp/id_jwt_test")
-	if err != nil {
-		t.Errorf("%+v", err)
-		return
+	dir := t.TempDir()
+	privateFile, publicFile := filepath.Join(dir, "key"), filepath.Join(dir, "key.pub")
+	if _, err := utils.RsaGenerateAndStore(2048, privateFile, publicFile); err != nil {
+		t.Fatal(err)
 	}
 
-	pkey, err := utils.RsaParsePrivateKeyFromPEM(c)
+	privatePem, err := utils.LoadPemFile(privateFile)
 	if err != nil {
-		t.Errorf("%+v", err)
-		return
+		t.Fatal(err)
+	}
+	privateKey, err := utils.RsaParsePrivateKeyFromPEM(privatePem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicPem, err := utils.LoadPemFile(publicFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, err := utils.RsaParsePublicKeyFromPEM(publicPem)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	fmt.Printf("pkey.Size(): %v\n", pkey.Size())
-	b, err := utils.LoadPemFile("/tmp/id_jwt_test.pub")
+	message := "surprise surprise surprise surprise surprise surprise"
+	encrypted, err := utils.RsaEncryptWithPublicKey([]byte(message), publicKey)
 	if err != nil {
-		t.Errorf("%+v", err)
-		return
+		t.Fatal(err)
 	}
-	key, err := utils.RsaParsePublicKeyFromPEM(b)
-	if err != nil {
-		t.Errorf("%+v", err)
-		return
+	if got := string(utils.RsaDecryptWithPrivateKey(encrypted, privateKey)); got != message {
+		t.Errorf("decrypted %q, want %q", got, message)
 	}
-
-	fmt.Printf("key.Size(): %v\n", key.Size())
-
-	m := "surprise surprise surprise surprise surprise surprise surprise surprise surprise surprise surprise surprise"
-
-	encrypted, _ := utils.RsaEncryptWithPublicKey([]byte(m), key)
-	fmt.Printf("hex.EncodeToString(encrypted): %v\n", hex.EncodeToString(encrypted))
-	decrypted := utils.RsaDecryptWithPrivateKey(encrypted, pkey)
-
-	fmt.Println(string(decrypted))
 }

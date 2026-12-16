@@ -151,8 +151,6 @@ docker run -d --rm --name utils-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:5432:5
 POSTGRES_TEST_HOST=127.0.0.1 POSTGRES_TEST_PASSWORD=test go test ./postgres/
 ```
 
-The tests in `crypto` read keys from a fixed local path and fail on other machines.
-
 ## License
 
 [MIT](LICENSE)
