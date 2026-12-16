@@ -21,7 +21,7 @@ go get github.com/bitsbuster/utils/v3
 | `rest/oidc` | OpenID Connect token verification and introspection |
 | `rest/jwt` | Creation and validation of your own RSA-signed tokens |
 | `postgres` | PostgreSQL pools on pgx, transactions, error checks and slow query log |
-| `database` | `database/sql` pools for MySQL and PostgreSQL |
+| `database` | MySQL pools on `database/sql`, transactions and error mapping |
 | `crypto` | AES-GCM, RSA, ECDSA and one-time codes |
 | `log` | Levelled logging, as text or JSON |
 | `errors` | Errors with a code and a message |
@@ -106,7 +106,7 @@ Slow queries are logged with level `WARN`, which the default level `ERROR` hides
 
 To read rows into structs use `pgx.CollectRows`.
 
-## MySQL and database/sql
+## MySQL
 
 ```go
 pool, err := database.CreateDbPool(database.DbConfig{
@@ -133,8 +133,6 @@ if _, err := tx.Exec("UPDATE orders SET paid = true WHERE id = ?", id); err != n
 }
 return tx.Commit()
 ```
-
-This package also connects to PostgreSQL, always with `sslmode=disable` and without escaping the user and password. Use `postgres` instead.
 
 ## Known issues
 

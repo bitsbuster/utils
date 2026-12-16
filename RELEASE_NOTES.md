@@ -38,6 +38,7 @@ The module path is now `github.com/bitsbuster/utils/v3`, and Go 1.26 or later is
 | `Client.ValidateIssuer`, `CheckExpiration`, `ValidateKID`, `DecodeClaims` | `Client.Verify(ctx, token)` |
 | `OIDCConfig.CheckExpiration`, `ExpirationLeeway`, `ValidateKID` | removed, these checks always run |
 | `oidc.Endpoints` | no longer exported |
+| `database.DB_DRIVER_POSTGRES` | removed, use `postgres.Connect`, which returns a pgx pool and verifies TLS by default |
 
 Behaviour also changes in these cases:
 

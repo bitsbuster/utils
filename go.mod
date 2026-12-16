@@ -10,7 +10,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lib/pq v1.10.9
 	github.com/segmentio/ksuid v1.0.4
 	golang.org/x/crypto v0.45.0
 	golang.org/x/text v0.45.0
