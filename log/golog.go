@@ -321,18 +321,6 @@ func Print(v ...interface{}) {
 	std.Output(2, fmt.Sprint(v...))
 }
 
-// Printf calls Output to print to the standard logger.
-// Arguments are handled in the manner of fmt.Printf.
-func printf(format string, v ...interface{}) {
-	std.Output(2, fmt.Sprintf(format, v...))
-}
-
-// Println calls Output to print to the standard logger.
-// Arguments are handled in the manner of fmt.Println.
-func println(color int, v ...interface{}) {
-	std.Output(2, Colourize(fmt.Sprint(v...), color))
-}
-
 // Fatal is equivalent to Print() followed by a call to os.Exit(1).
 func fatal(v ...interface{}) {
 	std.Output(2, fmt.Sprint(v...))
