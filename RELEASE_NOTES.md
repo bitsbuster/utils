@@ -1,5 +1,15 @@
 # Release notes
 
+## v3.1.0 (unreleased)
+
+No signature changes. The `log` package now builds its entries with `log/slog`.
+
+- JSON entries include `request_id` when the context carries one.
+- `Errorln` and the other `ln` functions print their arguments separated by spaces, without the square brackets. Text entries end in `request_id=...`.
+- In JSON, the order of the fields changes; their names do not.
+- Entries below the log level are discarded before they are formatted.
+- `interceptor.GetRequestID` returned `UNKNOWN` for every request. It now returns the id.
+
 ## v3.0.0 (2026-12-16)
 
 v3 fixes several security problems in token validation. If your service uses `OIDCInterceptor` or `JwtInterceptor` from v2, plan the upgrade soon. If you cannot migrate yet, update to v2.1.2, which fixes the signature, issuer and header problems without removing anything from the v2 API. It requires Go 1.25, issuer patterns must now match the whole issuer, and expiration is still checked only with `CheckExpiration` enabled.

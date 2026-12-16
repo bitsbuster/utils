@@ -2,14 +2,9 @@ package log
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
-	"time"
-
-	"github.com/bitsbuster/utils/v3/contextkeys"
-	"github.com/bitsbuster/utils/v3/types"
 )
 
 type LogFormat uint8
@@ -134,124 +129,22 @@ func Errorln(ctx *context.Context, v ...any) {
 }
 
 func logF(ctx *context.Context, level LogLevelValue, str string, v ...any) {
+	if level < LogLevel {
+		return
+	}
 	pc, _, _, ok := runtime.Caller(2)
-	_logF(ctx, pc, ok, level, str, LogLevel, v...)
-}
-
-func _funcName(pc uintptr) string {
-	name := runtime.FuncForPC(pc).Name()
-	return name[strings.LastIndex(name, "/")+1:]
-}
-
-func _logF(ctx *context.Context, pc uintptr, ok bool, level LogLevelValue, str string, currentLogLevel LogLevelValue, v ...any) {
-	var color int
-	var name string
-	var user types.SqlUuid
-	var userOk bool
-	if ok {
-		name = _funcName(pc)
-	}
-
-	switch level {
-	case TRACE:
-		color = Cyan
-	case ERROR, FATAL:
-		color = Red
-	case DEBUG:
-		color = Magenta
-	case WARN:
-		color = Yellow
-	case INFO:
-		color = Green
-	}
-
-	l := &LogEntry{
-		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
-		Level:     levelNames[level],
-		Caller:    name,
-		Message:   fmt.Sprintf(str, v...),
-		Env:       Environment,
-	}
-	if ctx != nil {
-		if user, userOk = (*ctx).Value(contextkeys.CtxKeyUser).(types.SqlUuid); userOk {
-			l.User = user.String()
-		}
-
-	}
-
-	logEntryBytes, _ := json.Marshal(l)
-
-	if level >= currentLogLevel {
-		if format == RAW {
-			printf(Colourize(fmt.Sprintf("%-5s [%s] %s", levelNames[level], name, str), color), v...)
-
-		} else {
-			// kk := []interface{}{string(logEntryBytes)}
-
-			std.Output(2, string(logEntryBytes))
-
-		}
-	}
+	emit(ctx, level, pc, ok, fmt.Sprintf(str, v...))
 }
 
 func logN(ctx *context.Context, level LogLevelValue, v ...any) {
+	if level < LogLevel {
+		return
+	}
 	pc, _, _, ok := runtime.Caller(2)
-	_logN(ctx, pc, ok, level, LogLevel, v...)
+	// Sprintln puts a space between all the arguments.
+	emit(ctx, level, pc, ok, strings.TrimSuffix(fmt.Sprintln(v...), "\n"))
 }
 
-func _logN(ctx *context.Context, pc uintptr, ok bool, level LogLevelValue, currentLogLevel LogLevelValue, v ...any) {
-	var color int
-	var name string
-	var user types.SqlUuid
-	var userOk bool
-	if ok {
-		name = _funcName(pc)
-	}
-
-	switch level {
-	case TRACE:
-		color = Cyan
-	case ERROR, FATAL:
-		color = Red
-	case DEBUG:
-		color = Magenta
-	case WARN:
-		color = Yellow
-	case INFO:
-		color = Green
-
-	}
-
-	if level >= currentLogLevel {
-		var kk []interface{}
-		if format == JSON {
-			l := &LogEntry{
-				Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
-				Level:     levelNames[level],
-				Caller:    name,
-				Message:   fmt.Sprint(v...),
-				Env:       Environment,
-			}
-			if ctx != nil {
-				if user, userOk = (*ctx).Value(contextkeys.CtxKeyUser).(types.SqlUuid); userOk {
-					l.User = user.String()
-				}
-
-			}
-			logEntryBytes, _ := json.Marshal(l)
-
-			// kk = []interface{}{fmt.Sprintf("%-5s ", levelNames[level]), string(logEntryBytes)}
-			std.Output(2, string(logEntryBytes))
-
-		} else {
-			kk = []interface{}{fmt.Sprintf("%-5s ", levelNames[level]), fmt.Sprintf("[%s] ", name), v}
-			println(color, kk...)
-
-			// kk = append(kk, v...)
-		}
-
-	}
-}
 func Println(ctx *context.Context, v ...any) {
 	logN(ctx, INFO, v...)
 }
