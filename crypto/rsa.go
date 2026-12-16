@@ -9,9 +9,9 @@ import (
 	"encoding/pem"
 	"os"
 
-	"github.com/bitsbuster/utils/v2/errors"
-	"github.com/bitsbuster/utils/v2/log"
-	"github.com/bitsbuster/utils/v2/pointer"
+	"github.com/bitsbuster/utils/v3/errors"
+	"github.com/bitsbuster/utils/v3/log"
+	"github.com/bitsbuster/utils/v3/pointer"
 )
 
 var (
