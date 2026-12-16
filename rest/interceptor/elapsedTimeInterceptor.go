@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/contextkeys"
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/contextkeys"
+	"github.com/bitsbuster/utils/v3/log"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 )
@@ -83,7 +83,7 @@ func NewElapsedTimeInterceptor() mux.MiddlewareFunc {
 					ch <- requestInfo
 				}
 			}()
-			r.Header.Add(HEADER_REMOTE_IP, ip)
+			r.Header.Set(HEADER_REMOTE_IP, ip)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/log"
 )
 
 type IPV string

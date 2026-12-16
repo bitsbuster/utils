@@ -3,8 +3,8 @@ package interceptor
 import (
 	"net/http"
 
-	"github.com/bitsbuster/utils/v2/log"
-	"github.com/bitsbuster/utils/v2/rest/jwt"
+	"github.com/bitsbuster/utils/v3/log"
+	"github.com/bitsbuster/utils/v3/rest/jwt"
 )
 
 type ErrorDTO struct {

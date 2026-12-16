@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/contextkeys"
-	"github.com/bitsbuster/utils/v2/types"
+	"github.com/bitsbuster/utils/v3/contextkeys"
+	"github.com/bitsbuster/utils/v3/types"
 )
 
 type LogFormat uint8

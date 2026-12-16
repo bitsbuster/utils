@@ -12,9 +12,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/database"
-	"github.com/bitsbuster/utils/v2/log"
-	"github.com/bitsbuster/utils/v2/types"
+	"github.com/bitsbuster/utils/v3/database"
+	"github.com/bitsbuster/utils/v3/log"
+	"github.com/bitsbuster/utils/v3/types"
 	"github.com/form3tech-oss/jwt-go"
 	"github.com/segmentio/ksuid"
 )
@@ -204,11 +204,12 @@ func VerifyTokenWityIP(dbTokenValidator DBTokenValidator, tokenString *string, i
 		log.Errorf(nil, "Token bound ip is %s, but remote ip is %s", claims.Address, ip)
 		return nil, nil, errors.New("ERROR_INVALID_JWT_BOUND_IP")
 	}
-	if db != nil {
-		validatorResult, err = dbTokenValidator(claims.Id)
+	if dbTokenValidator == nil {
+		return nil, nil, errors.New("a token validator is required")
 	}
+	validatorResult, err = dbTokenValidator(claims.Id)
 
-	if err != nil {
+	if err != nil || validatorResult == nil {
 		log.Errorf(nil, "Token %s is disabled for user %s", claims.Id, c.Username)
 		return nil, nil, errors.New("jwt is disabled")
 	} else if !validatorResult.TokenEnabled {
@@ -264,7 +265,7 @@ func ValidateTokenAtDB(jti string) (types.SqlUuid, bool, error) {
 	var userID types.SqlUuid
 	var enabled bool
 
-	log.Debugln(nil, "ValidateTokenAtDB: Validating token %s", jti)
+	log.Debugf(nil, "ValidateTokenAtDB: Validating token %s", jti)
 	row := db.GetConnection().QueryRow(QueryJwtByJti, jti)
 
 	err := row.Scan(&userID, &enabled)

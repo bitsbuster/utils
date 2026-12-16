@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/errors"
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/errors"
+	"github.com/bitsbuster/utils/v3/log"
 
 	_ "github.com/go-sql-driver/mysql" // register mysql
 	_ "github.com/lib/pq"              // register postgres
@@ -84,8 +84,6 @@ func CreateDbPool(cfg DbConfig) (*DbPool, error) {
 		log.Errorf(nil, "Failed to build DSN: %+v", err)
 		return nil, err
 	}
-
-	log.Infof(nil, "Using DSN: %s", dsn)
 
 	db, err := sql.Open(string(cfg.Driver), dsn)
 	if err != nil {
