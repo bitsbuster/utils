@@ -14,7 +14,13 @@ v3 fixes several security problems in token validation. If your service uses `OI
 - The database password and bearer tokens are no longer written to the logs.
 - `golang.org/x/text` is updated to 0.45.0, which fixes an infinite loop reachable through `RemoveDiacritics` (GO-2026-5970).
 
+### New
+
+- A `postgres` package built on pgx: pool with verified TLS by default, transactions with retry on serialization conflicts, error checks and slow query log.
+
 ### Other fixes
+
+- `SqlUuid` can now be read from a PostgreSQL `uuid` column.
 
 - `VerifyToken` panicked when no database connection was configured.
 - Three log calls used format verbs with the wrong function, which made `go vet` fail.

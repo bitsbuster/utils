@@ -20,7 +20,8 @@ go get github.com/bitsbuster/utils/v3
 | `rest/interceptor` | Middleware for OIDC and JWT authentication, idempotency, request logging and panic recovery |
 | `rest/oidc` | OpenID Connect token verification and introspection |
 | `rest/jwt` | Creation and validation of your own RSA-signed tokens |
-| `database` | Connection pools for MySQL and PostgreSQL, transactions and error mapping |
+| `postgres` | PostgreSQL pools on pgx, transactions, error checks and slow query log |
+| `database` | `database/sql` pools for MySQL and PostgreSQL |
 | `crypto` | AES-GCM, RSA, ECDSA and one-time codes |
 | `log` | Levelled logging, as text or JSON |
 | `errors` | Errors with a code and a message |
@@ -71,13 +72,47 @@ The issuer has not been verified when `Resolve` receives it. Look it up by exact
 
 With `UseIntrospection: true` the provider is asked about every token, which also detects revoked ones. It needs `ClientID` and `ClientSecret`.
 
-## Database
+## PostgreSQL
+
+The `postgres` package returns a plain [pgx](https://github.com/jackc/pgx) pool, so everything pgx offers is available.
+
+```go
+pool, err := postgres.Connect(ctx, postgres.Config{
+	Host:      "db.example.com",
+	User:      "app",
+	Password:  os.Getenv("DB_PASSWORD"),
+	Database:  "app",
+	SlowQuery: 200 * time.Millisecond,
+})
+if err != nil {
+	return err
+}
+defer pool.Close()
+
+err = postgres.InTx(ctx, pool, func(tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "UPDATE orders SET paid = true WHERE id = $1", id)
+	return err
+})
+if postgres.IsUniqueViolation(err) {
+	// postgres.ConstraintName(err) says which one
+}
+```
+
+TLS is verified by default (`sslmode=verify-full`). For a local database set `SSLMode: "disable"`.
+
+`InSerializableTx` runs the function again when PostgreSQL aborts the transaction because of a conflict, so it must not have side effects outside the database.
+
+Slow queries are logged with level `WARN`, which the default level `ERROR` hides: set `log.LogLevel = log.WARN` to see them. Arguments are never logged.
+
+To read rows into structs use `pgx.CollectRows`.
+
+## MySQL and database/sql
 
 ```go
 pool, err := database.CreateDbPool(database.DbConfig{
-	Driver: database.DB_DRIVER_POSTGRES,
+	Driver: database.DB_DRIVER_MYSQL,
 	Host:   "localhost",
-	Port:   5432,
+	Port:   3306,
 	User:   "app",
 	Pass:   os.Getenv("DB_PASSWORD"),
 	DBName: "app",
@@ -93,13 +128,13 @@ if err != nil {
 }
 defer tx.Rollback() // does nothing after Commit
 
-if _, err := tx.Exec("UPDATE orders SET paid = true WHERE id = $1", id); err != nil {
+if _, err := tx.Exec("UPDATE orders SET paid = true WHERE id = ?", id); err != nil {
 	return database.GetSqlError(err)
 }
 return tx.Commit()
 ```
 
-PostgreSQL connections are opened with `sslmode=disable`, so use them only on a trusted network. The user and password go into the connection URL without escaping, and characters such as `@`, `/` or `#` will break it.
+This package also connects to PostgreSQL, always with `sslmode=disable` and without escaping the user and password. Use `postgres` instead.
 
 ## Known issues
 
@@ -109,6 +144,13 @@ See [the list in the release notes](RELEASE_NOTES.md#known-issues).
 
 ```sh
 go test ./...
+```
+
+The `postgres` tests that need a database are skipped unless `POSTGRES_TEST_HOST` is set:
+
+```sh
+docker run -d --rm --name utils-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:5432:5432 postgres:17-alpine
+POSTGRES_TEST_HOST=127.0.0.1 POSTGRES_TEST_PASSWORD=test go test ./postgres/
 ```
 
 The tests in `crypto` read keys from a fixed local path and fail on other machines.
