@@ -1,3 +1,118 @@
-# Utils
+# utils
 
-Golang utils
+Go helpers for HTTP services: token validation, middleware, database pools, cryptography and logging.
+
+> **Security: upgrade from v2.** Token validation before v2.1.2 has serious flaws. Move to v3, or to v2.1.2 if you cannot migrate yet. See the [release notes](RELEASE_NOTES.md).
+
+## Install
+
+Go 1.26 or later.
+
+```sh
+go get github.com/bitsbuster/utils/v3
+```
+
+## Packages
+
+| Package | What it has |
+|---|---|
+| `rest` | JSON responses, request decoding, pagination and streaming |
+| `rest/interceptor` | Middleware for OIDC and JWT authentication, idempotency, request logging and panic recovery |
+| `rest/oidc` | OpenID Connect token verification and introspection |
+| `rest/jwt` | Creation and validation of your own RSA-signed tokens |
+| `database` | Connection pools for MySQL and PostgreSQL, transactions and error mapping |
+| `crypto` | AES-GCM, RSA, ECDSA and one-time codes |
+| `log` | Levelled logging, as text or JSON |
+| `errors` | Errors with a code and a message |
+| `net` | HTTP server start and shutdown |
+| `types` | UUID and short date types |
+| `arrays`, `cache`, `contextkeys`, `decoder`, `pointer` | Small helpers |
+| root (`utils`) | Passwords, random strings, text cleanup and validation |
+
+## Authentication with OpenID Connect
+
+`OIDCInterceptor` checks the signature, issuer and expiration of the bearer token before calling your handler.
+
+```go
+client, err := oidc.NewClient(oidc.Config{
+	Issuers:  []string{"https://sso.example.com/realms/app"},
+	Audience: "my-api",
+})
+if err != nil {
+	return err
+}
+
+protected := interceptor.OIDCInterceptor(interceptor.OIDCConfig{
+	Client:         client,
+	RequiredScopes: []string{"orders:read"},
+	InjectClaims:   true,
+}, ordersHandler)
+```
+
+Inside the handler, `interceptor.GetOIDCClaims(r)` returns the claims.
+
+To accept several issuers, list them in `Issuers`, or use `IssuerPatterns` with regular expressions that match the whole issuer.
+
+### Loading issuers at run time
+
+Set `Resolve` instead of the fields above to read issuers from a database or a configuration service. Each one can have its own client credentials and audience.
+
+```go
+client, err := oidc.NewClient(oidc.Config{
+	Resolve: func(ctx context.Context, issuer string) (oidc.Provider, error) {
+		return providers.Find(ctx, issuer)
+	},
+})
+```
+
+The issuer has not been verified when `Resolve` receives it. Look it up by exact match and return an error for anything you have not registered. The function runs for every token, so cache slow lookups.
+
+### Introspection
+
+With `UseIntrospection: true` the provider is asked about every token, which also detects revoked ones. It needs `ClientID` and `ClientSecret`.
+
+## Database
+
+```go
+pool, err := database.CreateDbPool(database.DbConfig{
+	Driver: database.DB_DRIVER_POSTGRES,
+	Host:   "localhost",
+	Port:   5432,
+	User:   "app",
+	Pass:   os.Getenv("DB_PASSWORD"),
+	DBName: "app",
+})
+if err != nil {
+	return err
+}
+defer pool.Close()
+
+tx, err := pool.BeginEnhacedTx(ctx)
+if err != nil {
+	return err
+}
+defer tx.Rollback() // does nothing after Commit
+
+if _, err := tx.Exec("UPDATE orders SET paid = true WHERE id = $1", id); err != nil {
+	return database.GetSqlError(err)
+}
+return tx.Commit()
+```
+
+PostgreSQL connections are opened with `sslmode=disable`, so use them only on a trusted network. The user and password go into the connection URL without escaping, and characters such as `@`, `/` or `#` will break it.
+
+## Known issues
+
+See [the list in the release notes](RELEASE_NOTES.md#known-issues).
+
+## Tests
+
+```sh
+go test ./...
+```
+
+The tests in `crypto` read keys from a fixed local path and fail on other machines.
+
+## License
+
+[MIT](LICENSE)
