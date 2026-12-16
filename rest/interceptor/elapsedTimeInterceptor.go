@@ -19,9 +19,6 @@ type requestInfo struct {
 	url       string
 	requestID string
 }
-type key int
-
-const requestIDKey key = 0
 
 var (
 	totalRequests         uint64
@@ -89,8 +86,9 @@ func NewElapsedTimeInterceptor() mux.MiddlewareFunc {
 	}
 }
 
+// GetRequestID returns the id set by NewElapsedTimeInterceptor, or "UNKNOWN".
 func GetRequestID(ctx context.Context) string {
-	if requestID, ok := ctx.Value(requestIDKey).(string); ok {
+	if requestID, ok := ctx.Value(contextkeys.CtxKeyRequestID).(string); ok {
 		return requestID
 	}
 	return "UNKNOWN"

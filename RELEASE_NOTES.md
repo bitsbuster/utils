@@ -8,6 +8,7 @@ No signature changes. The `log` package now builds its entries with `log/slog`.
 - `Errorln` and the other `ln` functions print their arguments separated by spaces, without the square brackets. Text entries end in `request_id=...`.
 - In JSON, the order of the fields changes; their names do not.
 - Entries below the log level are discarded before they are formatted.
+- `interceptor.GetRequestID` returned `UNKNOWN` for every request. It now returns the id.
 
 ## v3.0.0 (2026-12-16)
 
