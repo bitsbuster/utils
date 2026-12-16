@@ -1,6 +1,7 @@
+// Deprecated: v2 is no longer developed. Upgrade to v2.1.2 or later to get the security fixes, then move to github.com/bitsbuster/utils/v3.
 module github.com/bitsbuster/utils/v2
 
-go 1.24.0
+go 1.25.0
 
 require (
 	github.com/form3tech-oss/jwt-go v3.2.5+incompatible
@@ -11,7 +12,7 @@ require (
 	github.com/lib/pq v1.10.9
 	github.com/segmentio/ksuid v1.0.4
 	golang.org/x/crypto v0.45.0
-	golang.org/x/text v0.31.0
+	golang.org/x/text v0.39.0
 )
 
 require (

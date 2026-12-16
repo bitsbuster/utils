@@ -85,8 +85,6 @@ func CreateDbPool(cfg DbConfig) (*DbPool, error) {
 		return nil, err
 	}
 
-	log.Infof(nil, "Using DSN: %s", dsn)
-
 	db, err := sql.Open(string(cfg.Driver), dsn)
 	if err != nil {
 		log.Errorf(nil, "Failed opening database: %+v", err)

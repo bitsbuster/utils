@@ -1,11 +1,16 @@
 package oidc
 
 import (
+    "crypto"
+    "crypto/ecdsa"
+    "crypto/elliptic"
+    "crypto/rsa"
     "crypto/sha256"
     "encoding/base64"
     "encoding/json"
     "errors"
     "fmt"
+    "math/big"
     "net/http"
     "net/url"
     "strings"
@@ -13,6 +18,7 @@ import (
     "time"
 
 	"github.com/bitsbuster/utils/v2/log"
+    "github.com/form3tech-oss/jwt-go"
     "regexp"
 )
 
@@ -29,7 +35,8 @@ type Config struct {
 func compileIssuerRegexps(issuers []string) ([]*regexp.Regexp, error) {
     regexps := make([]*regexp.Regexp, 0, len(issuers))
     for _, pat := range issuers {
-        re, err := regexp.Compile(pat)
+        // The whole issuer has to match, not just a part of it.
+        re, err := regexp.Compile(`\A(?:` + normalizeIssuer(pat) + `)\z`)
         if err != nil {
             return nil, err
         }
@@ -47,7 +54,7 @@ type Client struct {
     cfg       Config
     http      *http.Client
     endpoints map[string]Endpoints
-    jwksKids  map[string]map[string]struct{}
+    jwksKids  map[string]map[string]crypto.PublicKey
     kidsAt    map[string]time.Time
     mu        sync.RWMutex
     issuerRegexps []*regexp.Regexp
@@ -80,7 +87,7 @@ func OidcClient(cfg Config) (*Client, error) {
         cfg:       cfg,
         http:      &http.Client{Timeout: cfg.Timeout},
         endpoints: make(map[string]Endpoints, len(cfg.Issuers)),
-        jwksKids:  make(map[string]map[string]struct{}, len(cfg.Issuers)),
+        jwksKids:  make(map[string]map[string]crypto.PublicKey, len(cfg.Issuers)),
         kidsAt:    make(map[string]time.Time, len(cfg.Issuers)),
         issuerRegexps: issuerRegexps,
     }
@@ -205,15 +212,97 @@ func (c *Client) ValidateKID(token string) error {
 		log.Errorf(nil, "error loading JWKS for %s: %v", iss, err)
         return err
     }
-    c.mu.RLock()
-    kids := c.jwksKids[iss]
-    _, ok := kids[kid]
+c.mu.RLock()
+    _, ok := c.jwksKids[iss][kid]
     c.mu.RUnlock()
     if !ok {
-		log.Errorf(nil, "kid %s not found in JWKS of %s", kid, iss)
+        log.Errorf(nil, "kid %s not found in JWKS of %s", kid, iss)
+        return fmt.Errorf("kid %s not found in JWKS", kid)
     }
     return nil
 }
+
+// VerifySignature checks that the token was signed by a key of its issuer, which must be allowed.
+func (c *Client) VerifySignature(token string) error {
+    parts := strings.Split(token, ".")
+    if len(parts) != 3 {
+        return errors.New("invalid JWT format")
+    }
+    if err := c.ValidateIssuer(token); err != nil {
+        return err
+    }
+    iss, err := c.extractIssuer(token)
+    if err != nil {
+        return err
+    }
+    hdr, err := c.decodeHeader(token)
+    if err != nil {
+        return err
+    }
+    alg, _ := hdr["alg"].(string)
+    // Only asymmetric algorithms: "none" and HMAC are never accepted.
+    switch alg {
+    case "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512":
+    default:
+        return fmt.Errorf("algorithm not allowed: %q", alg)
+    }
+    if err := c.ensureJWKSLoaded(iss); err != nil {
+        return err
+    }
+    kid, _ := hdr["kid"].(string)
+    c.mu.RLock()
+    keys := c.jwksKids[iss]
+    key, ok := keys[kid]
+    // A token without kid is accepted only if the issuer publishes a single key.
+    if kid == "" && len(keys) == 1 {
+        for _, key = range keys {
+            ok = true
+        }
+    }
+    c.mu.RUnlock()
+    if !ok || key == nil {
+        return fmt.Errorf("no key for kid %q", kid)
+    }
+    return jwt.GetSigningMethod(alg).Verify(parts[0]+"."+parts[1], parts[2], key)
+}
+
+type jwk struct {
+    Kty string `json:"kty"`
+    Kid string `json:"kid"`
+    Crv string `json:"crv"`
+    N   string `json:"n"`
+    E   string `json:"e"`
+    X   string `json:"x"`
+    Y   string `json:"y"`
+}
+
+// publicKey returns nil for unsupported or malformed keys.
+func (k jwk) publicKey() crypto.PublicKey {
+    number := func(s string) *big.Int {
+        b, err := b64urlDecode(s)
+        if err != nil || len(b) == 0 {
+            return nil
+        }
+        return new(big.Int).SetBytes(b)
+    }
+    switch k.Kty {
+    case "RSA":
+        n, e := number(k.N), number(k.E)
+        if n == nil || e == nil || !e.IsInt64() || e.Int64() < 3 || e.Int64() > 1<<31-1 {
+            return nil
+        }
+        return &rsa.PublicKey{N: n, E: int(e.Int64())}
+    case "EC":
+        curves := map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()}
+        curve, x, y := curves[k.Crv], number(k.X), number(k.Y)
+        if curve == nil || x == nil || y == nil {
+            return nil
+        }
+        return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}
+    }
+    return nil
+}
+
 // ensureJWKSLoaded fetches and caches the JWKS for the given issuer if needed.
 func (c *Client) ensureJWKSLoaded(issuer string) error {
     c.mu.RLock()
@@ -239,19 +328,16 @@ func (c *Client) ensureJWKSLoaded(issuer string) error {
         return fmt.Errorf("jwks status %d", resp.StatusCode)
     }
     var j struct {
-        Keys []struct {
-            Kid string `json:"kid"`
-        } `json:"keys"`
+        Keys []jwk `json:"keys"`
     }
     if err := json.NewDecoder(resp.Body).Decode(&j); err != nil {
 		log.Errorf(nil, "jwks decode error: %v", err)
         return err
     }
-    kids := make(map[string]struct{}, len(j.Keys))
+    kids := make(map[string]crypto.PublicKey, len(j.Keys))
     for _, k := range j.Keys {
-        if k.Kid != "" {
-            kids[k.Kid] = struct{}{}
-        }
+        // Keys without kid are stored too, for issuers that publish only one.
+        kids[k.Kid] = k.publicKey()
     }
     c.mu.Lock()
     c.jwksKids[issuer] = kids
@@ -390,5 +476,5 @@ func (c *Client) getEndpointsForIssuer(iss string) (Endpoints, error) {
     c.mu.Lock()
     c.endpoints[iss] = Endpoints{Introspection: disc.IntrospectionEndpoint, JWKS: disc.JWKSUri}
     c.mu.Unlock()
-    return c.endpoints[iss], nil
+    return Endpoints{Introspection: disc.IntrospectionEndpoint, JWKS: disc.JWKSUri}, nil
 }

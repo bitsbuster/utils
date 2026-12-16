@@ -83,7 +83,7 @@ func NewElapsedTimeInterceptor() mux.MiddlewareFunc {
 					ch <- requestInfo
 				}
 			}()
-			r.Header.Add(HEADER_REMOTE_IP, ip)
+			r.Header.Set(HEADER_REMOTE_IP, ip)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

@@ -37,7 +37,7 @@ func checkTimestampHeader(r *http.Request) error {
 		return errors.New("invalid timestamp received")
 	}
 	if time.Now().UnixMilli()-tm > 60*1000 {
-		log.Errorln(&ctx, "Invalid timestamp received {%d}", tm)
+		log.Errorf(&ctx, "Invalid timestamp received {%d}", tm)
 		return errors.New("invalid timestamp received")
 	}
 
