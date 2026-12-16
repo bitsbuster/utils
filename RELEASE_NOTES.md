@@ -41,6 +41,16 @@ Behaviour also changes in these cases:
 - `OIDCInterceptor` answers `invalid token` for any validation failure, where v2 gave a different message for issuer, expiry and `kid`.
 - `VerifyToken` always calls your token validator, and returns an error if you pass none.
 
+`Config.Resolve` is new. Use it instead of `Issuers` to decide at run time which issuers you accept, each with its own client credentials and audience:
+
+```go
+client, err := oidc.NewClient(oidc.Config{
+	Resolve: func(ctx context.Context, issuer string) (oidc.Provider, error) {
+		return repo.FindProvider(ctx, issuer) // exact match, error if unknown
+	},
+})
+```
+
 `Config.Audience` is new and optional. When set, the `aud` claim has to include it, also in introspection responses.
 
 ### Upgrading

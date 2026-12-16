@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ type provider struct {
 	*httptest.Server
 	key            *rsa.PrivateKey
 	introspections atomic.Int32
+	clientID       atomic.Value
 }
 
 func newProvider(t *testing.T) *provider {
@@ -40,6 +42,8 @@ func newProvider(t *testing.T) *provider {
 			}}})
 		case "/introspect":
 			p.introspections.Add(1)
+			id, _, _ := r.BasicAuth()
+			p.clientID.Store(id)
 			json.NewEncoder(w).Encode(map[string]any{"active": true, "scope": "read"})
 		default:
 			json.NewEncoder(w).Encode(map[string]string{
@@ -109,6 +113,69 @@ func TestVerify(t *testing.T) {
 	for name, token := range rejected {
 		if _, err := client.Verify(context.Background(), token); err == nil {
 			t.Errorf("%s: token accepted", name)
+		}
+	}
+}
+
+func TestResolve(t *testing.T) {
+	first, second := newProvider(t), newProvider(t)
+	registered := map[string]oidc.Provider{
+		first.URL:  {ClientID: "one", ClientSecret: "s1", Audience: "api-one"},
+		second.URL: {ClientID: "two", ClientSecret: "s2", Audience: "api-two"},
+	}
+	unknown := errors.New("unknown issuer")
+	client, err := oidc.NewClient(oidc.Config{
+		Resolve: func(_ context.Context, iss string) (oidc.Provider, error) {
+			p, ok := registered[iss]
+			if !ok {
+				return oidc.Provider{}, unknown
+			}
+			return p, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := func(p *provider, audience string) string {
+		return sign(t, p.key, "k1", jwt.MapClaims{"iss": p.URL, "aud": audience, "exp": time.Now().Add(time.Hour).Unix()})
+	}
+	ctx := context.Background()
+
+	for p, audience := range map[*provider]string{first: "api-one", second: "api-two"} {
+		if _, err := client.Verify(ctx, token(p, audience)); err != nil {
+			t.Errorf("valid token rejected: %v", err)
+		}
+	}
+	if _, err := client.Verify(ctx, token(first, "api-two")); err == nil {
+		t.Error("audience of another issuer accepted")
+	}
+
+	// Each issuer receives its own credentials.
+	if _, err := client.Introspect(ctx, token(second, "api-two")); err == nil {
+		t.Error("introspection answer without the audience accepted")
+	}
+	if got := second.clientID.Load(); got != "two" {
+		t.Errorf("client id sent = %v, want two", got)
+	}
+	if first.introspections.Load() != 0 {
+		t.Error("introspection sent to the wrong issuer")
+	}
+
+	delete(registered, first.URL)
+	if _, err := client.Verify(ctx, token(first, "api-one")); !errors.Is(err, unknown) {
+		t.Errorf("removed issuer: err = %v", err)
+	}
+}
+
+func TestResolveExcludesStaticSettings(t *testing.T) {
+	resolve := func(context.Context, string) (oidc.Provider, error) { return oidc.Provider{}, nil }
+	for _, cfg := range []oidc.Config{
+		{Resolve: resolve, Issuers: []string{"https://a.example"}},
+		{Resolve: resolve, Audience: "api"},
+		{Resolve: resolve, ClientSecret: "secret"},
+	} {
+		if _, err := oidc.NewClient(cfg); err == nil {
+			t.Errorf("accepted %+v", cfg)
 		}
 	}
 }

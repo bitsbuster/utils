@@ -29,8 +29,29 @@ const maxResponseBytes = 1 << 20
 // Only asymmetric algorithms: "none" and HMAC are never accepted.
 var allowedAlgorithms = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}
 
-// Config configures a Client. At least one entry in Issuers or IssuerPatterns is required.
+// Provider holds what is specific to one issuer.
+type Provider struct {
+	// ClientID and ClientSecret are only needed for introspection.
+	ClientID     string
+	ClientSecret string
+	// Audience, if set, must be present in the "aud" claim.
+	Audience string
+}
+
+// Config configures a Client. Either set Resolve, or list the accepted issuers in
+// Issuers and IssuerPatterns.
 type Config struct {
+	// Resolve returns the provider settings of an issuer, or an error to reject it.
+	// It is called for every token, so cache the answer if looking it up is costly.
+	//
+	// The issuer comes from a token that has not been verified yet, without its
+	// trailing slash. Look it up by exact match and reject anything you have not
+	// registered: the library will contact whatever you accept.
+	//
+	// When Resolve is set, Issuers, IssuerPatterns, Audience, ClientID and
+	// ClientSecret must be empty.
+	Resolve func(ctx context.Context, issuer string) (Provider, error)
+
 	// Issuers are compared literally (a trailing slash is ignored).
 	Issuers []string
 	// IssuerPatterns are regular expressions that must match the whole issuer.
@@ -78,8 +99,12 @@ type IntrospectionResult struct {
 
 // NewClient creates a client with the given configuration.
 func NewClient(cfg Config) (*Client, error) {
-	if len(cfg.Issuers) == 0 && len(cfg.IssuerPatterns) == 0 {
-		return nil, errors.New("at least one issuer is required")
+	static := len(cfg.Issuers) > 0 || len(cfg.IssuerPatterns) > 0
+	switch {
+	case cfg.Resolve == nil && !static:
+		return nil, errors.New("either Resolve or at least one issuer is required")
+	case cfg.Resolve != nil && (static || cfg.Audience != "" || cfg.ClientID != "" || cfg.ClientSecret != ""):
+		return nil, errors.New("Resolve cannot be combined with Issuers, IssuerPatterns, Audience, ClientID or ClientSecret")
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 3 * time.Second
@@ -113,21 +138,21 @@ func NewClient(cfg Config) (*Client, error) {
 
 // Verify checks the signature, issuer, expiration and audience of a JWT and returns its claims.
 func (c *Client) Verify(ctx context.Context, token string) (map[string]any, error) {
+	iss, provider, err := c.providerFor(ctx, token)
+	if err != nil {
+		return nil, err
+	}
 	options := []jwt.ParserOption{
 		jwt.WithValidMethods(allowedAlgorithms),
 		jwt.WithExpirationRequired(),
 		jwt.WithLeeway(c.cfg.Leeway),
 	}
-	if c.cfg.Audience != "" {
-		options = append(options, jwt.WithAudience(c.cfg.Audience))
+	if provider.Audience != "" {
+		options = append(options, jwt.WithAudience(provider.Audience))
 	}
 
 	claims := jwt.MapClaims{}
-	_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
-		iss, err := c.allowedIssuer(claims)
-		if err != nil {
-			return nil, err
-		}
+	_, err = jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
 		kid, _ := t.Header["kid"].(string)
 		if kid == "" {
 			return nil, errors.New("token without kid")
@@ -140,21 +165,15 @@ func (c *Client) Verify(ctx context.Context, token string) (map[string]any, erro
 	return claims, nil
 }
 
-// Introspect asks the provider whether the token is active. ClientID and ClientSecret are required.
+// Introspect asks the provider whether the token is active. It needs the client credentials.
 func (c *Client) Introspect(ctx context.Context, token string) (*IntrospectionResult, error) {
-	if c.cfg.ClientID == "" || c.cfg.ClientSecret == "" {
-		return nil, errors.New("ClientID and ClientSecret are required")
-	}
-
-	// The issuer is read before any verification, only to choose the provider.
-	// It has to be allowed before our credentials are sent anywhere.
-	unverified := jwt.MapClaims{}
-	if _, _, err := jwt.NewParser().ParseUnverified(token, unverified); err != nil {
-		return nil, err
-	}
-	iss, err := c.allowedIssuer(unverified)
+	// The issuer has to be accepted before any credentials are sent anywhere.
+	iss, provider, err := c.providerFor(ctx, token)
 	if err != nil {
 		return nil, err
+	}
+	if provider.ClientID == "" || provider.ClientSecret == "" {
+		return nil, errors.New("ClientID and ClientSecret are required")
 	}
 	ep, err := c.discover(ctx, iss)
 	if err != nil {
@@ -170,7 +189,7 @@ func (c *Client) Introspect(ctx context.Context, token string) (*IntrospectionRe
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth(c.cfg.ClientID, c.cfg.ClientSecret)
+	req.SetBasicAuth(provider.ClientID, provider.ClientSecret)
 
 	body := map[string]any{}
 	if err := c.doJSON(req, &body); err != nil {
@@ -179,9 +198,9 @@ func (c *Client) Introspect(ctx context.Context, token string) (*IntrospectionRe
 	if active, _ := body["active"].(bool); !active {
 		return nil, errors.New("token inactive or revoked")
 	}
-	if c.cfg.Audience != "" {
+	if provider.Audience != "" {
 		audience, err := jwt.MapClaims(body).GetAudience()
-		if err != nil || !contains(audience, c.cfg.Audience) {
+		if err != nil || !contains(audience, provider.Audience) {
 			return nil, errors.New("token has an invalid audience")
 		}
 	}
@@ -189,21 +208,35 @@ func (c *Client) Introspect(ctx context.Context, token string) (*IntrospectionRe
 	return &IntrospectionResult{Claims: body, Scopes: strings.Fields(scope)}, nil
 }
 
-func (c *Client) allowedIssuer(claims jwt.MapClaims) (string, error) {
+// providerFor reads the issuer of a token, without verifying it, and returns
+// the settings to validate it with. It fails if the issuer is not accepted.
+func (c *Client) providerFor(ctx context.Context, token string) (string, Provider, error) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return "", Provider{}, err
+	}
 	raw, _ := claims["iss"].(string)
 	iss := normalizeIssuer(raw)
 	if iss == "" {
-		return "", errors.New("claim iss absent")
+		return "", Provider{}, errors.New("claim iss absent")
 	}
+	if c.cfg.Resolve != nil {
+		provider, err := c.cfg.Resolve(ctx, iss)
+		if err != nil {
+			return "", Provider{}, fmt.Errorf("issuer %q rejected: %w", iss, err)
+		}
+		return iss, provider, nil
+	}
+	static := Provider{ClientID: c.cfg.ClientID, ClientSecret: c.cfg.ClientSecret, Audience: c.cfg.Audience}
 	if _, ok := c.issuers[iss]; ok {
-		return iss, nil
+		return iss, static, nil
 	}
 	for _, re := range c.patterns {
 		if re.MatchString(iss) {
-			return iss, nil
+			return iss, static, nil
 		}
 	}
-	return "", fmt.Errorf("issuer not allowed: %q", iss)
+	return "", Provider{}, fmt.Errorf("issuer not allowed: %q", iss)
 }
 
 func (c *Client) discover(ctx context.Context, iss string) (endpoints, error) {
