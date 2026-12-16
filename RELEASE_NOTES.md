@@ -1,6 +1,6 @@
 # Release notes
 
-## v3.1.0 (unreleased)
+## v3.1.0 (2026-12-16)
 
 No signature changes. The `log` package now builds its entries with `log/slog`.
 
