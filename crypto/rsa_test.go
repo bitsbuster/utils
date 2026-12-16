@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	utils "github.com/bitsbuster/utils/v2/crypto"
+	utils "github.com/bitsbuster/utils/v3/crypto"
 )
 
 func TestGenerateCryptoRSA(t *testing.T) {

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/bitsbuster/utils/v2/decoder"
-	"github.com/bitsbuster/utils/v2/errors"
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/decoder"
+	"github.com/bitsbuster/utils/v3/errors"
+	"github.com/bitsbuster/utils/v3/log"
 )
 
 type FilterParamsDTO struct {

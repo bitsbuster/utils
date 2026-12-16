@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/errors"
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/errors"
+	"github.com/bitsbuster/utils/v3/log"
 
 	_ "github.com/go-sql-driver/mysql" // register mysql
-	_ "github.com/lib/pq"              // register postgres
 )
 
 const (
@@ -23,8 +22,7 @@ const (
 type DbDriver string
 
 const (
-	DB_DRIVER_MYSQL    DbDriver = "mysql"
-	DB_DRIVER_POSTGRES DbDriver = "postgres"
+	DB_DRIVER_MYSQL DbDriver = "mysql"
 )
 
 type DbPool struct {
@@ -37,7 +35,7 @@ type Connection interface {
 	QueryRow(query string, args ...interface{}) *sql.Row
 }
 
-// DbConfig is the generic configuration for all SQL engines.
+// DbConfig configures a database/sql pool. For PostgreSQL use the postgres package.
 type DbConfig struct {
 	Driver DbDriver
 	User   string
@@ -84,8 +82,6 @@ func CreateDbPool(cfg DbConfig) (*DbPool, error) {
 		log.Errorf(nil, "Failed to build DSN: %+v", err)
 		return nil, err
 	}
-
-	log.Infof(nil, "Using DSN: %s", dsn)
 
 	db, err := sql.Open(string(cfg.Driver), dsn)
 	if err != nil {
@@ -141,14 +137,6 @@ func buildDSN(cfg DbConfig) (string, error) {
 	case DB_DRIVER_MYSQL:
 		return fmt.Sprintf(
 			"%s:%s@tcp(%s:%d)/%s?parseTime=true&timeout=%ds",
-			cfg.User, cfg.Pass, cfg.Host, cfg.Port, cfg.DBName, cfg.TimeoutSeconds,
-		), nil
-
-	case DB_DRIVER_POSTGRES:
-		// SSL disabled by default;
-		// refer to https://www.postgresql.org/docs/9.1/libpq-ssl.html
-		return fmt.Sprintf(
-			"postgres://%s:%s@%s:%d/%s?sslmode=disable&connect_timeout=%d",
 			cfg.User, cfg.Pass, cfg.Host, cfg.Port, cfg.DBName, cfg.TimeoutSeconds,
 		), nil
 	}

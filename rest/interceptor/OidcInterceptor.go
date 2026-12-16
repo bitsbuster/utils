@@ -1,104 +1,76 @@
 package interceptor
 
 import (
-    "context"
-    "net/http"
-    "strings"
+	"context"
+	"net/http"
+	"slices"
+	"strings"
 
-    "github.com/bitsbuster/utils/v2/log"
-    "github.com/bitsbuster/utils/v2/rest/oidc"
+	"github.com/bitsbuster/utils/v3/log"
+	"github.com/bitsbuster/utils/v3/rest/oidc"
 )
 
+// OIDCConfig configures OIDCInterceptor.
 type OIDCConfig struct {
-    Client              *oidc.Client
-    CheckExpiration     bool
-    ExpirationLeeway    int64  // seconds, 0 uses the client's default
-    ValidateKID         bool
-    UseIntrospection    bool   // If true, uses remote introspection (validates everything)
-    RequiredScopes      []string // Only if UseIntrospection=true
-    InjectClaims        bool   // If true, injects claims into context
+	Client *oidc.Client
+	// UseIntrospection asks the provider about every token. Otherwise the
+	// signature is verified locally against the provider's JWKS.
+	UseIntrospection bool
+	RequiredScopes   []string
+	// InjectClaims stores the claims in the request context, see GetOIDCClaims.
+	InjectClaims bool
 }
 
 type ctxKey string
+
 const oidcClaimsKey ctxKey = "oidc_claims"
 
-// OIDCInterceptor middleware configurable for OIDC validation
+// OIDCInterceptor only lets through requests carrying a valid bearer token.
 func OIDCInterceptor(cfg OIDCConfig, next http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        auth := r.Header.Get("Authorization")
-        if !strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-            http.Error(w, "missing bearer token", http.StatusUnauthorized)
-            return
-        }
-        token := strings.TrimSpace(auth[len("Bearer "):])
-        
-        if cfg.UseIntrospection {
-            result, err := cfg.Client.Introspect(token)
-            if err != nil {
-                log.Errorf(nil, "introspection failed: %v", err)
-                http.Error(w, "invalid token", http.StatusUnauthorized)
-                return
-            }
-            if len(cfg.RequiredScopes) > 0 {
-                have := make(map[string]struct{}, len(result.Scopes))
-                for _, s := range result.Scopes {
-                    have[s] = struct{}{}
-                }
-                for _, req := range cfg.RequiredScopes {
-                    if _, ok := have[req]; !ok {
-                        log.Errorf(nil, "missing required scope: %s", req)
-                        http.Error(w, "insufficient scope", http.StatusForbidden)
-                        return
-                    }
-                }
-            }
-            if cfg.InjectClaims {
-                ctx := context.WithValue(r.Context(), oidcClaimsKey, result.Claims)
-                r = r.WithContext(ctx)
-            }
-            next.ServeHTTP(w, r)
-            return
-        }
-        if err := cfg.Client.ValidateIssuer(token); err != nil {
-            log.Errorf(nil, "issuer validation failed: %v", err)
-            http.Error(w, "invalid issuer", http.StatusUnauthorized)
-            return
-        }
-        if cfg.CheckExpiration {
-            if err := cfg.Client.CheckExpiration(token, cfg.ExpirationLeeway); err != nil {
-                log.Errorf(nil, "expiration check failed: %v", err)
-                http.Error(w, "token expired", http.StatusUnauthorized)
-                return
-            }
-        }
-        if cfg.ValidateKID {
-            if err := cfg.Client.ValidateKID(token); err != nil {
-                log.Errorf(nil, "kid validation failed: %v", err)
-                http.Error(w, "invalid kid", http.StatusUnauthorized)
-                return
-            }
-        }
-        
-        if cfg.InjectClaims {
-			claims, err := cfg.Client.DecodeClaims(token)
-			if err != nil {
-				log.Errorf(nil, "failed to decode claims: %v", err)
-				http.Error(w, "invalid token claims", http.StatusUnauthorized)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, found := strings.Cut(r.Header.Get(AUTHORIZATION), " ")
+		if !found || !strings.EqualFold(scheme, "bearer") {
+			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		token = strings.TrimSpace(token)
+		ctx := r.Context()
+
+		var claims map[string]any
+		var scopes []string
+		var err error
+		if cfg.UseIntrospection {
+			var result *oidc.IntrospectionResult
+			if result, err = cfg.Client.Introspect(ctx, token); err == nil {
+				claims, scopes = result.Claims, result.Scopes
+			}
+		} else if claims, err = cfg.Client.Verify(ctx, token); err == nil {
+			scope, _ := claims["scope"].(string)
+			scopes = strings.Fields(scope)
+		}
+		if err != nil {
+			log.Errorf(&ctx, "token validation failed: %v", err)
+			http.Error(w, "invalid token", http.StatusUnauthorized)
+			return
+		}
+
+		for _, required := range cfg.RequiredScopes {
+			if !slices.Contains(scopes, required) {
+				log.Errorf(&ctx, "missing required scope: %s", required)
+				http.Error(w, "insufficient scope", http.StatusForbidden)
 				return
 			}
-            ctx := context.WithValue(r.Context(), oidcClaimsKey, claims)
-            r = r.WithContext(ctx)
-        }
-        
-        next.ServeHTTP(w, r)
-    })
+		}
+
+		if cfg.InjectClaims {
+			r = r.WithContext(context.WithValue(ctx, oidcClaimsKey, claims))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// GetOIDCClaims helper for extracting OIDC claims from request context
-func GetOIDCClaims(r *http.Request) (map[string]interface{}, bool) {
-    val := r.Context().Value(oidcClaimsKey)
-    if claims, ok := val.(map[string]interface{}); ok {
-        return claims, true
-    }
-    return nil, false
+// GetOIDCClaims returns the claims stored by OIDCInterceptor.
+func GetOIDCClaims(r *http.Request) (map[string]any, bool) {
+	claims, ok := r.Context().Value(oidcClaimsKey).(map[string]any)
+	return claims, ok
 }

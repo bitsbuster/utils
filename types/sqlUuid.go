@@ -2,6 +2,7 @@ package types
 
 import (
 	"database/sql/driver"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -62,9 +63,22 @@ func (my *SqlUuid) UnmarshalYAML(unmarshal func(interface{}) error) error {
 // Scan --> tells GORM how to receive from the database
 func (my *SqlUuid) Scan(value interface{}) error {
 
-	bytes, _ := value.([]byte)
-	parseByte, err := uuid.FromBytes(bytes)
-	*my = SqlUuid(parseByte)
+	// MySQL binary(16) columns arrive as 16 bytes, PostgreSQL uuid columns as text.
+	var parsed uuid.UUID
+	var err error
+	switch v := value.(type) {
+	case string:
+		parsed, err = uuid.Parse(v)
+	case []byte:
+		if len(v) == 16 {
+			parsed, err = uuid.FromBytes(v)
+		} else {
+			parsed, err = uuid.ParseBytes(v)
+		}
+	default:
+		err = fmt.Errorf("cannot scan %T into SqlUuid", value)
+	}
+	*my = SqlUuid(parsed)
 	return err
 }
 

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bitsbuster/utils/v2/log"
+	"github.com/bitsbuster/utils/v3/log"
 )
 
 func TimestampHeaderInterceptor() MiddlewareInterceptor {
@@ -37,7 +37,7 @@ func checkTimestampHeader(r *http.Request) error {
 		return errors.New("invalid timestamp received")
 	}
 	if time.Now().UnixMilli()-tm > 60*1000 {
-		log.Errorln(&ctx, "Invalid timestamp received {%d}", tm)
+		log.Errorf(&ctx, "Invalid timestamp received {%d}", tm)
 		return errors.New("invalid timestamp received")
 	}
 
