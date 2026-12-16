@@ -2,7 +2,7 @@
 
 ## v3.0.0 (unreleased)
 
-v3 fixes several security problems in token validation. If your service uses `OIDCInterceptor` or `JwtInterceptor` from v2, plan the upgrade soon: v2 has not been patched.
+v3 fixes several security problems in token validation. If your service uses `OIDCInterceptor` or `JwtInterceptor` from v2, plan the upgrade soon. If you cannot migrate yet, update to v2.1.2, which fixes the signature, issuer and header problems without removing anything from the v2 API. It requires Go 1.25, issuer patterns must now match the whole issuer, and expiration is still checked only with `CheckExpiration` enabled.
 
 ### Security fixes
 
